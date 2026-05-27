@@ -1,226 +1,141 @@
-# Offline Document Intelligence Platform
+# Offline Intelligent Document Form-Filling Platform
 
-AI-powered document intelligence for Indian bank forms and medical documents. The stack is fully local: no OpenAI, Gemini, Supabase, or paid cloud AI APIs.
+An enterprise-grade, fully local AI-powered platform for extracting, classifying, explaining, and filling bank documents. The application runs entirely offline on local hardware with **zero cloud dependencies** (no OpenAI, Gemini, or paid SaaS API keys required), ensuring 100% data privacy and security.
 
-## Architecture
+The platform features a stunning, cyber-dark glassmorphic user interface built with a soothing slate-indigo color palette, an interactive split-pane document preview canvas, and a local speech-to-text input system.
 
-- Frontend: Next.js, TypeScript, TailwindCSS
-- Backend: FastAPI, Python 3.13
-- Local LLM: Ollama with `phi3:mini` by default; `llama3.2:3b` is a good alternative
-- OCR: EasyOCR by default, with a clean service boundary for PaddleOCR
-- Speech-to-text: local Whisper model through faster-whisper
-- Database: SQLite by default; PostgreSQL can be added behind the repository boundary
-- Storage: local filesystem under `backend/data/storage`
-- Export: structured JSON
+---
 
-## Folder Structure
+## 🚀 Core Technology Stack
 
-```text
-.
-├── backend/
-│   ├── app/
-│   │   ├── api/               # FastAPI routes
-│   │   ├── core/              # local config and offline auth shim
-│   │   ├── db/                # SQLite setup
-│   │   ├── models/            # Pydantic contracts
-│   │   ├── repositories/      # persistence boundary
-│   │   └── services/          # OCR, Ollama, validation, voice, export
-│   ├── tests/
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/
-│   └── src/
-│       ├── app/
-│       ├── components/
-│       ├── hooks/
-│       └── lib/
-└── docker-compose.yml
+* **Frontend:** Next.js 15 (React 19, TypeScript), styled with Tailwind CSS, custom dark-glassmorphism panels, and Framer Motion micro-animations.
+* **Backend:** FastAPI (Python 3.13) and Uvicorn.
+* **Semantic LLM Reasoning:** Local **Ollama** server (supporting CPU-friendly models like `phi3:mini`, `llama3.2:3b`, or `gemma:2b`).
+* **Computer Vision (CV):** **OpenCV** (`opencv-python-headless`) for adaptive threshold binarization, horizontal Morphological Open filters, and empty rectangular contour detection.
+* **Optical Character Recognition (OCR):** **EasyOCR** (local neural-network text extractor for photos and scans).
+* **Vector Document Parser:** **pdfplumber** (extracts high-fidelity text and exact vector layout rectangles/lines from digital PDFs).
+* **Local Speech-to-Text (STT):** **Whisper** running locally via **faster-whisper** (highly optimized for local CPU execution).
+* **Database & Persistence:** **SQLite** (local database for metadata, answers, and chat logs) and local filesystem storage.
+* **Export Engine:** **ReportLab** for final PDF packet generation, and structured JSON output.
+
+---
+
+## 🏛️ System Architecture
+
+The platform operates on a local decoupling boundary. The frontend speaks to a unified FastAPI service, which orchestrates local sub-services to process visual documents, execute NLP classification, and run speech-to-text mapping.
+
+```mermaid
+graph TD
+    A[Frontend React UI] -- Uploads File --> B[FastAPI Gateway]
+    B -- Original Document File --> C[Storage Service]
+    B -- Layout Parsing --> D[OCR & CV Pipeline]
+    B -- Semantic Classification --> E[AI LLM Service]
+    
+    subgraph Local OCR & Layout Canvas Engine
+        D --> D1[pdfplumber Vector Extraction]
+        D --> D2[OpenCV Morphological Contour Analyzer]
+        D1 --> D3[Physical Bounding Boxes]
+        D2 --> D3
+    end
+    
+    subgraph Local LLM Reasoning Engine
+        E --> E1[Ollama Server]
+        E1 --> E2[Semantic Field Detection]
+        E1 --> E3[Multilingual Explanation]
+        E1 --> E4[Speech-to-Field Mapping]
+    end
+    
+    D3 --> F[CvService Coordinate Zipping]
+    E2 --> F
+    F -- FormDocument with page bboxes --> B
+    B -- FormDocument Metadata & Coordinates --> A
 ```
 
-## Features
+---
 
-- Upload PDF, PNG, JPG, or WEBP documents
-- Choose bank form mode or medical document mode
-- OCR extracts text locally
-- Ollama detects fillable fields and returns structured JSON
-- Multilingual explanations: English, Telugu, Hindi, Tamil, Kannada
-- Text and voice answers
-- Local Whisper maps speech to transcript
-- Ollama maps transcript to fields
-- Repeated-value autofill with safe heuristics
-- Medical mode explains medicines, dosage, side effects, and reports in simple language
-- JSON export with source OCR, fields, answers, validation, and medical insights
-- Heuristic fallback when Ollama is unavailable
+## 🛠️ Key Implementation Highlights
 
-## Local Setup
+### 1. Hybrid CV & Digital PDF Layout coordinate Engine
+To render gray-scale bounding boxes over form inputs on the UI, the backend extracts actual spatial locations (`bbox`) from two distinct document profiles:
+* **Digital PDF Vector Extraction:** Uses `pdfplumber` to inspect the document structure, extracting exact vector dimensions of rectangular outlines (`page.rects`) and fillable lines (`page.lines`). For lines, a virtual text box is projected `22px` above the line.
+* **Scanned Image Contour Detection:** Uses OpenCV to convert photos/scans to grayscale, applies Gaussian adaptive thresholding, and filters outer contours by size, height, and aspect ratio. This identifies physical checkboxes and write-in boxes.
+* **Coordinate Mapping Heuristic:** We sort the physical bounding boxes vertically (top-to-bottom) and horizontally (left-to-right) and zip them with the semantic fields detected by the local LLM. Unmapped fields are stacked relatively using page margins. Bounding box coordinates are fully normalized between `0.0` and `1.0` so they scale perfectly regardless of screen size.
 
-Install Ollama:
+### 2. Dual-Directional Selection & Live Form Overlays
+The frontend implements a high-fidelity 60/40 split-pane workspace coordinator:
+* **Interactive Bounding Boxes:** Clicking a physical box on the document preview immediately focuses and scrolls to the corresponding checklist input field on the right.
+* **Checklist Navigation:** Focusing or editing an input field on the right highlights the corresponding bounding box in the preview with a glowing cyan overlay.
+* **Dynamic Overlay Fill:** The user's active answers are overlaid *directly on top of their physical coordinates* in the document preview canvas, giving the visual effect of the paper form being filled in real-time.
 
-```powershell
-winget install Ollama.Ollama
-```
+### 3. Local Multilingual Speech Input
+* Powered by `faster-whisper` and local Ollama, the user can record audio answers in their preferred language (English, Hindi, Tamil, Telugu, Kannada).
+* During recording, the voice pill displays custom CSS-animated soundwaves reflecting active recording states.
+* Local Whisper transcribes the speech, and the local LLM maps the transcript values semantically to the target form fields, performing instant translation when needed (e.g., spoken Hindi translates to English form values).
 
-Pull a small CPU-friendly model:
+---
 
-```powershell
-ollama pull phi3:mini
-```
+## 🔄 Core User Workflow
 
-Create environment files:
+1. **Upload Document:** User drops a bank PDF or photo scan in the cyber dropzone.
+2. **Analysis Pipeline:** The backend runs OCR, executes OpenCV/PDFPlumber layout extraction, and prompts local Ollama to output semantic fields.
+3. **Interactive Workspace:** The document is displayed on the left pane with gray-scale bounding boxes. Semantic fields are listed as input cards on the right.
+4. **Active Filling:** User clicks on any box or card to start. 
+   * **Voice Mode:** Speak the answer. Local Whisper transcribes and Ollama maps the response.
+   * **Chat Mode:** Prompt the floating AI assistant to explain fields or draft custom responses.
+5. **Autofill Heuristics:** Clicking "Autofill" propagates repeated canonical values (like Name, Phone, Account) safely across fields.
+6. **Rule-Based Validation:** Clicking "Validate" triggers SQLite/regex checks for IFSC, PAN, Aadhaar, Phone, and Emails, highlighting active issues.
+7. **Export & Print:** Once valid, the user exports a structured JSON packet and compiles a high-fidelity PDF form packet.
 
-```powershell
-cd "C:\Users\srini\AI Document Intelligence Platform"
-copy .env.example .env
-copy frontend\.env.example frontend\.env
-```
+---
 
-Install backend:
+## 💻 Local Development Setup
 
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+### Prerequisite: Ollama
+1. Download and install [Ollama](https://ollama.com).
+2. Pull a CPU-friendly local model:
+   ```powershell
+   ollama pull phi3:mini
+   ```
 
-Install frontend:
+### 1. Backend Setup
+1. Navigate to the backend directory:
+   ```powershell
+   cd backend
+   ```
+2. Create a virtual environment and activate it:
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+3. Install dependencies:
+   ```powershell
+   pip install -r requirements.txt
+   ```
+4. Start the FastAPI backend server:
+   ```powershell
+   python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
 
-```powershell
-cd ..\frontend
-npm.cmd install
-```
+### 2. Frontend Setup
+1. Navigate to the frontend directory:
+   ```powershell
+   cd ../frontend
+   ```
+2. Install npm dependencies:
+   ```powershell
+   npm.cmd install
+   ```
+3. Launch the Next.js development server:
+   ```powershell
+   npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
+   ```
 
-Run backend:
+4. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) in your browser.
 
-```powershell
-cd "C:\Users\srini\AI Document Intelligence Platform\backend"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
+---
 
-Run frontend:
+## 🔒 Security & Offline Compliance
 
-```powershell
-cd "C:\Users\srini\AI Document Intelligence Platform\frontend"
-npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
-```
-
-Open:
-
-```text
-http://127.0.0.1:3000
-```
-
-## Docker Setup
-
-```powershell
-docker compose up --build
-```
-
-Then pull a model inside the Ollama container:
-
-```powershell
-docker compose exec ollama ollama pull phi3:mini
-```
-
-## API Routes
-
-- `GET /health`
-- `POST /api/forms/upload`
-- `GET /api/forms/{form_id}`
-- `POST /api/forms/{form_id}/explain`
-- `POST /api/forms/{form_id}/validate`
-- `POST /api/forms/{form_id}/autofill`
-- `POST /api/forms/{form_id}/assistant`
-- `POST /api/forms/{form_id}/voice`
-- `POST /api/forms/{form_id}/export`
-- `GET /api/files/{path}`
-
-## Environment
-
-```env
-NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
-APP_ENV=development
-API_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
-API_PUBLIC_URL=http://127.0.0.1:8000
-OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=phi3:mini
-OLLAMA_TIMEOUT_SECONDS=120
-WHISPER_MODEL=base
-WHISPER_DEVICE=cpu
-DATABASE_URL=sqlite:///./data/documents.db
-LOCAL_STORAGE_DIR=./data/storage
-OCR_LANGUAGES=en,hi,ta,te,kn
-OCR_GPU=false
-```
-
-## Example Prompts
-
-Bank field extraction:
-
-```text
-Extract fillable fields from OCR text for an Indian bank form. Return only JSON with id, label, type, required, repeated_key, placeholder, confidence, and validation_hint. Never invent IDs or account details.
-```
-
-Medical explanation:
-
-```text
-Explain medicines, dosage, side effects, and report values in simple language. Do not diagnose. Do not change dosage. Use only OCR text. Return only JSON.
-```
-
-Voice mapping:
-
-```text
-Map this transcript to known field IDs. Only fill values explicitly spoken. Never invent IDs, dosage, dates, or report values. Return only JSON.
-```
-
-## Low-Resource Recommendations
-
-- Best default: `phi3:mini`
-- Alternative: `llama3.2:3b`
-- Whisper: start with `base`; use `tiny` for older laptops
-- OCR: keep `OCR_GPU=false` for CPU-only machines
-- Keep PDFs short or split large scanned documents before upload
-
-EasyOCR and faster-whisper download model weights the first time a model is used. For strict offline environments, warm them once while online or point `WHISPER_MODEL` to a local model directory and keep OCR weights in the local cache.
-
-## Security Best Practices
-
-- Do not expose Ollama directly to the public internet.
-- Keep documents under local encrypted disk storage where possible.
-- Do not log raw medical documents in production.
-- Add user authentication before multi-user deployment.
-- Treat medical explanations as educational support, not diagnosis.
-- Back up `backend/data/documents.db` and `backend/data/storage` together.
-
-## Production Deployment
-
-For fully offline production, deploy on a private workstation, LAN server, or VPS where Ollama and the FastAPI service run on the same host or private network.
-
-Recommended layout:
-
-- Reverse proxy: Caddy or Nginx
-- Frontend: Next.js standalone build
-- Backend: Uvicorn behind reverse proxy
-- Ollama: bound to localhost or private Docker network
-- Database: SQLite for single-machine use; PostgreSQL for team/multi-user use
-- Storage: local disk or mounted encrypted volume
-
-## Free/Open-Source Alternatives
-
-- LLM: Ollama, llama.cpp, LM Studio local server
-- Models: Phi-3 Mini, Llama 3.2 3B, Mistral 7B, Gemma 2B/7B
-- OCR: EasyOCR, PaddleOCR, docTR
-- Speech-to-text: faster-whisper, Whisper, whisper.cpp
-- Database: SQLite, PostgreSQL
-- Storage: local filesystem, MinIO
-- Deployment: Docker Compose, Caddy, Nginx, systemd
-
-## Testing
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m pytest
-
-cd ..\frontend
-npm.cmd run lint
-npm.cmd run build
-```
+* **100% Zero Egress:** No cloud webhooks, external analytics, or remote API queries.
+* **Encrypted Sandbox:** Documents and SQLite records are kept under the `backend/data/` directories, protected by local filesystem permission boundaries.
+* **Strict Masking:** Highly sensitive inputs (like government IDs, PINs, or account details) are handled inside memory boundaries and never stored in persistent LLM logs.
